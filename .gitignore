@@ -1,0 +1,15 @@
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.streamlit/secrets.toml
+generated_videos/
+generated_images/
+*.mp4
+*.mp3
+*.wav
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
