@@ -18,7 +18,9 @@ import streamlit as st
 from dotenv import load_dotenv
 from gtts import gTTS
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from supabase import create_client
 
+# Load local .env values before reading API credentials.
 load_dotenv()
 
 APP_DIR = Path(__file__).parent
@@ -89,6 +91,48 @@ def get_secret(name):
         pass
     return os.getenv(name, "").strip()
 
+
+load_dotenv()
+
+@st.cache_resource
+def get_supabase_client():
+    supabase_url = os.getenv("SUPABASE_URL")
+    supabase_key = os.getenv("SUPABASE_KEY")
+
+    if not supabase_url or not supabase_key:
+        return None
+
+    return create_client(supabase_url, supabase_key)
+def save_animation_to_supabase(prompt, storyboard, video_path):
+    """Save animation metadata. The video itself remains in local app storage."""
+    client = get_supabase_client()
+    if client is None:
+        return False, "Supabase credentials are not configured."
+    record = {
+        "prompt": prompt,
+        "storyboard": storyboard,
+        "video_path": Path(video_path).name,
+        "status": "completed",
+    }
+    client.table("animations").insert(record).execute()
+    return True, "Animation details saved to Supabase."
+
+
+def get_animation_history(limit=10):
+    """Fetch recent animation metadata from Supabase."""
+    client = get_supabase_client()
+    if client is None:
+        return []
+    response = (
+        client.table("animations")
+        .select("id, prompt, video_path, status, created_at")
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return response.data or []
+
+
 def get_font(size, bold=False):
     candidates = [
         "C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/arial.ttf",
@@ -134,10 +178,10 @@ Return only valid JSON, no markdown fences, in this structure:
 Create exactly 5 scenes. Make every scene visually distinct and keep the narration suitable for the duration.
 """
     response = client.chat(
-        model=MODEL_NAME,
-        messages=[{"role": "user", "content": prompt}],
-        thinking={"type": "disabled"}
-    )
+    model=MODEL_NAME,
+    messages=[{"role": "user", "content": prompt}],
+    thinking={"type": "enabled"}
+)
     raw = extract_cohere_text(response)
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
     start, end = raw.find("{"), raw.rfind("}")
@@ -401,6 +445,21 @@ if generate:
             st.session_state["last_video"] = str(output)
             st.session_state["last_images"] = [str(p) for p in image_paths]
             st.session_state["last_storyboard"] = storyboard
+
+            # Save the prompt and storyboard metadata after video generation.
+            try:
+                saved, message = save_animation_to_supabase(
+                    topic.strip(), storyboard, output
+                )
+                if saved:
+                    st.success(message)
+                else:
+                    st.warning(message)
+            except Exception as db_error:
+                st.warning(
+                    "Your video was generated, but its details could not be "
+                    f"saved to Supabase: {type(db_error).__name__}: {db_error}"
+                )
         except Exception as error:
             st.error("The animation could not be completed.")
             with st.expander("Technical error details", expanded=True):
@@ -429,6 +488,27 @@ if st.session_state.get("last_storyboard"):
         st.video(video_path)
         with open(video_path, "rb") as file:
             st.download_button("⬇️ Download your MP4 video", data=file, file_name="AnimationStudio_AI.mp4", mime="video/mp4", use_container_width=True)
+
+st.markdown("---")
+st.markdown("## 🗃️ Recent animation history")
+try:
+    history = get_animation_history()
+    if history:
+        for item in history:
+            created = item.get("created_at", "Date unavailable")
+            with st.expander(f"Animation #{item.get('id')} · {created}"):
+                st.write("**Prompt:**", item.get("prompt", ""))
+                st.write("**Status:**", item.get("status", ""))
+                st.write("**Video file:**", item.get("video_path", ""))
+    elif get_secret("SUPABASE_URL") and get_secret("SUPABASE_KEY"):
+        st.caption("No animation records have been saved yet.")
+    else:
+        st.caption("Add SUPABASE_URL and SUPABASE_KEY to your local .env file or Streamlit secrets to enable history.")
+except Exception as history_error:
+    st.warning(
+        "Could not load animation history from Supabase. "
+        f"{type(history_error).__name__}: {history_error}"
+    )
 
 st.markdown("---")
 st.markdown('<p class="small-muted" style="text-align:center">AnimationStudio AI · A student project exploring generative AI, storytelling and multimedia creation.</p>', unsafe_allow_html=True)
