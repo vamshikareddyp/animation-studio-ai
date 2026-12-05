@@ -66,18 +66,65 @@ small, .small-muted, [data-testid="stCaptionContainer"] { color:#c1cde1 !importa
 .feature b { color:#fff; font-size:16px; }
 .feature span { color:#d0dced; font-size:13px; }
 /* Text fields and dropdowns */
-div[data-testid="stTextArea"] textarea, div[data-testid="stTextInput"] input { background:#f7f9ff !important; color:#17243b !important; border:1px solid #9aaecb !important; border-radius:12px !important; }
+div[data-testid="stTextArea"] textarea, div[data-testid="stTextInput"] input {
+  background:#f7f9ff !important; color:#17243b !important;
+  border:1px solid #9aaecb !important; border-radius:12px !important;
+}
 div[data-testid="stTextArea"] textarea::placeholder, div[data-testid="stTextInput"] input::placeholder { color:#687994 !important; }
-div[data-testid="stSelectbox"] div[data-baseweb="select"] > div { background:#f7f9ff !important; border-color:#9aaecb !important; border-radius:10px; color:#17243b !important; }
-div[data-testid="stSelectbox"] [data-testid="stMarkdownContainer"], div[data-testid="stSelectbox"] * { color:#17243b; }
-[data-testid="stWidgetLabel"] p, [data-testid="stWidgetLabel"] label { color:#f0f4ff !important; font-weight:600; }
+div[data-testid="stSelectbox"] div[data-baseweb="select"] > div {
+  background:#f7f9ff !important; border-color:#9aaecb !important;
+  border-radius:10px; color:#17243b !important;
+}
+div[data-testid="stSelectbox"] [data-testid="stMarkdownContainer"],
+div[data-testid="stSelectbox"] * { color:#17243b !important; }
+[data-testid="stWidgetLabel"] p, [data-testid="stWidgetLabel"] label {
+  color:#f0f4ff !important; font-weight:600;
+}
 [data-testid="stCheckbox"] label, [data-testid="stRadio"] label { color:#f0f4ff !important; }
-.stButton>button, .stDownloadButton>button { border:0; border-radius:12px; min-height:46px; font-weight:700; color:#10182b; background:linear-gradient(90deg,#78e8ff,#b4a6ff); }
-.stButton>button:hover, .stDownloadButton>button:hover { color:#10182b; filter:brightness(1.08); border:0; }
+
+/* Buttons: preserve readable contrast, including Streamlit's disabled/loading state. */
+.stButton > button, .stDownloadButton > button {
+  border:0 !important; border-radius:12px !important; min-height:46px;
+  font-weight:700 !important; color:#10182b !important;
+  background:linear-gradient(90deg,#78e8ff,#b4a6ff) !important;
+  opacity:1 !important;
+}
+.stButton > button p, .stDownloadButton > button p,
+.stButton > button span, .stDownloadButton > button span {
+  color:#10182b !important; opacity:1 !important;
+}
+.stButton > button:hover, .stDownloadButton > button:hover {
+  color:#10182b !important; filter:brightness(1.08); border:0 !important;
+}
+.stButton > button:disabled, .stDownloadButton > button:disabled {
+  color:#26334b !important; opacity:1 !important;
+  background:linear-gradient(90deg,#a6eaf5,#c8bdf5) !important;
+  cursor:not-allowed;
+}
+
+/* Alerts and status panels: Streamlit's default pale alert backgrounds previously
+   inherited the page's near-white text, making messages almost invisible. */
+div[data-testid="stAlert"] {
+  border-radius:14px !important;
+  background:#eaf1ff !important;
+  border:1px solid #a9bddc !important;
+}
+div[data-testid="stAlert"] *,
+div[data-testid="stAlert"] p,
+div[data-testid="stAlert"] span,
+div[data-testid="stAlert"] [data-testid="stMarkdownContainer"] {
+  color:#17243b !important;
+  opacity:1 !important;
+}
+div[data-testid="stStatusWidget"] {
+  background:#1b2942 !important; color:#f7f9ff !important;
+  border:1px solid #52688c !important; border-radius:14px !important;
+}
+div[data-testid="stStatusWidget"] * { color:#f7f9ff !important; }
 div[data-testid="stProgress"] > div > div { background:linear-gradient(90deg,#78e8ff,#b4a6ff); }
-div[data-testid="stAlert"] { border-radius:14px; }
 div[data-testid="stVideo"] { border:1px solid #52688c; border-radius:16px; overflow:hidden; background:#080d18; padding:6px; }
 [data-testid="stExpander"] { border:1px solid #405574; border-radius:12px; background:rgba(27,41,66,.55); }
+[data-testid="stExpander"] summary, [data-testid="stExpander"] summary * { color:#f7f9ff !important; }
 hr { border-color:#405574; }
 </style>
 """, unsafe_allow_html=True)
@@ -96,13 +143,17 @@ load_dotenv()
 
 @st.cache_resource
 def get_supabase_client():
-    supabase_url = os.getenv("SUPABASE_URL")
-    supabase_key = os.getenv("SUPABASE_KEY")
+    supabase_url = get_secret("SUPABASE_URL")
+    supabase_key = get_secret("SUPABASE_KEY")
 
     if not supabase_url or not supabase_key:
         return None
+    if not supabase_url.startswith(("https://", "http://")):
+        raise ValueError(
+            "SUPABASE_URL must be the full Project URL beginning with https://"
+        )
 
-    return create_client(supabase_url, supabase_key)
+    return create_client(supabase_url.rstrip("/"), supabase_key)
 def save_animation_to_supabase(prompt, storyboard, video_path):
     """Save animation metadata. The video itself remains in local app storage."""
     client = get_supabase_client()
